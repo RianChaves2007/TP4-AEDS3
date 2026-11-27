@@ -1,0 +1,2 @@
+/*comunicação com o LocalStorage
+ */
