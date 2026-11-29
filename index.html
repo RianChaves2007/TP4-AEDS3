@@ -1,11 +1,468 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR" data-theme="light">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AEDs III — Visualizador de CRUD em Arquivo de Bytes</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-    
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">AED's III </span>
+        <div>
+          <h1>Arquivo Sequencial em Vetor de Bytes</h1>
+          <p class="brand-sub">Entidade: <strong>Usuário</strong> · Serialização Big-Endian (<code>ByteStream.js</code>)</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="badge-persistencia" class="status-pill" title="Estado do armazenamento no navegador">
+          LocalStorage Ativo
+        </span>
+        <button type="button" id="btn-roteiro" class="btn btn-secondary">
+          Roteiro de Teste
+        </button>
+        <button type="button" id="btn-popular" class="btn btn-secondary" title="Cadastra 3 usuários de exemplo">
+          Popular Exemplos
+        </button>
+        <button type="button" id="btn-reiniciar" class="btn btn-danger-outline" title="Apaga todos os registros e mantém apenas o cabeçalho">
+          Reiniciar Arquivo
+        </button>
+        <button type="button" id="btn-tema" class="btn btn-theme" title="Alternar entre modo claro e modo escuro">
+         Modo Escuro
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Aviso caso o LocalStorage estivesse corrompido ao iniciar -->
+  <div id="aviso-carga" class="alert-banner hidden" role="alert"></div>
+
+  <!-- Roteiro guiado para a avaliação com os 10 alunos -->
+  <section id="painel-roteiro" class="roteiro-drawer hidden" aria-label="Roteiro de teste com usuários">
+    <div class="roteiro-inner">
+      <div class="roteiro-header">
+        <div>
+          <h2>Roteiro Guiado de Avaliação (AEDs III)</h2>
+          <p>Siga os 4 passos abaixo para observar inclusão, busca sequencial, atualização (sobrescrita vs. realocação) e exclusão lógica por lápide.</p>
+        </div>
+        <button type="button" id="btn-fechar-roteiro" class="btn-icon-close" aria-label="Fechar roteiro">✕</button>
+      </div>
+
+      <div class="roteiro-steps">
+        <div class="roteiro-card">
+          <span class="roteiro-num">1</span>
+          <div class="roteiro-body">
+            <strong>Inclusão (Append no fim do arquivo)</strong>
+            <p>Cadastre <em>Ana Lima</em>, CPF <code>529.982.247-25</code>, nasc. <code>10/02/1995</code>, cel. <code>(31) 99123-9876</code>, e-mail <code>ana.lima@gmail.com</code>, senha <code>1234</code>.</p>
+            <button type="button" class="btn btn-xs btn-primary" data-preset="ana-cadastrar">Preencher formulário</button>
+          </div>
+        </div>
+
+        <div class="roteiro-card">
+          <span class="roteiro-num">2</span>
+          <div class="roteiro-body">
+            <strong>Consulta Sequencial</strong>
+            <p>Busque por <em>Ana Lima</em> e observe a varredura registro a registro desde o offset 4 até encontrar a correspondência.</p>
+            <button type="button" class="btn btn-xs btn-primary" data-preset="ana-buscar">Executar busca</button>
+          </div>
+        </div>
+
+        <div class="roteiro-card">
+          <span class="roteiro-num">3</span>
+          <div class="roteiro-body">
+            <strong>Alteração (Sobrescrita vs. Realocação)</strong>
+            <p>Atualize o telefone de <em>Ana Lima</em> para <code>(31) 98765-1234</code>. Como o tamanho em bytes permanece igual, ocorre <strong>sobrescrita</strong> no mesmo offset.</p>
+            <button type="button" class="btn btn-xs btn-primary" data-preset="ana-atualizar">Preparar alteração</button>
+          </div>
+        </div>
+
+        <div class="roteiro-card">
+          <span class="roteiro-num">4</span>
+          <div class="roteiro-body">
+            <strong>Exclusão Lógica (Lápide)</strong>
+            <p>Exclua o cadastro de <em>Ana Lima</em> e veja o byte da lápide mudar de <code>00</code> para <code>01</code> sem remover os bytes do arquivo.</p>
+            <button type="button" class="btn btn-xs btn-primary" data-preset="ana-excluir">Preparar exclusão</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="workspace">
+
+    <!-- ═══════════════════════════════════════════════════════════
+         COLUNA ESQUERDA: OPERAÇÕES CRUD & LOGIN
+         ═══════════════════════════════════════════════════════════ -->
+    <aside class="crud-column">
+      <div class="card">
+        <nav class="tabs" role="tablist" aria-label="Operações no arquivo">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="cadastrar">Incluir</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="consultar">Consultar</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="atualizar">Alterar</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="excluir">Excluir</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="login">Login</button>
+        </nav>
+
+        <!-- Feedback global da última operação -->
+        <div id="feedback-operacao" class="feedback-box hidden" aria-live="polite"></div>
+
+        <!-- ABA 1: INCLUIR -->
+        <section id="tab-cadastrar" class="tab-panel active" role="tabpanel">
+          <div class="panel-title-row">
+            <h2>Novo Registro</h2>
+            <button type="button" id="btn-preencher-ana" class="link-btn">Exemplo Ana Lima</button>
+          </div>
+          <p class="panel-hint">Incrementa o cabeçalho (4 bytes) e grava <code>[lápide][tamanho][dados]</code> no fim do arquivo.</p>
+
+          <form id="form-cadastrar" novalidate>
+            <div class="form-group">
+              <label for="cad-nome">Nome completo</label>
+              <input type="text" id="cad-nome" name="nome" placeholder="Ex.: Ana Lima" required>
+              <span class="field-error" data-erro-cad="nome"></span>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="cad-cpf">CPF</label>
+                <input type="text" id="cad-cpf" name="cpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" required>
+                <span class="field-error" data-erro-cad="cpf"></span>
+              </div>
+
+              <div class="form-group">
+                <label for="cad-dataNasc">Data de nascimento</label>
+                <input type="text" id="cad-dataNasc" name="dataNasc" inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10" required>
+                <span class="field-error" data-erro-cad="dataNasc"></span>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="cad-numCel">Celular (DDD + número)</label>
+                <input type="text" id="cad-numCel" name="numCel" inputmode="numeric" placeholder="(31) 99123-9876" maxlength="15" required>
+                <span class="field-error" data-erro-cad="numCel"></span>
+              </div>
+
+              <div class="form-group">
+                <label for="cad-senha">Senha (4 a 50 chars)</label>
+                <input type="text" id="cad-senha" name="senha" placeholder="1234" required>
+                <span class="field-error" data-erro-cad="senha"></span>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="cad-email">E-mail</label>
+              <input type="email" id="cad-email" name="email" placeholder="ana.lima@gmail.com" required>
+              <span class="field-error" data-erro-cad="email"></span>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">
+              Gravar Registro no Arquivo
+            </button>
+          </form>
+        </section>
+
+        <!-- ABA 2: CONSULTAR -->
+        <section id="tab-consultar" class="tab-panel" role="tabpanel">
+          <div class="panel-title-row">
+            <h2>Busca Sequencial</h2>
+            <button type="button" id="btn-listar-todos" class="link-btn">Listar todos</button>
+          </div>
+          <p class="panel-hint">Percorre o arquivo a partir do offset 4, pulando registros com lápide <code>01</code>.</p>
+
+          <form id="form-consultar" novalidate>
+            <div class="form-group">
+              <label for="bus-tipo">Critério de busca</label>
+              <select id="bus-tipo">
+                <option value="nome">Nome (busca parcial, sem acento)</option>
+                <option value="id">ID (chave primária)</option>
+                <option value="cpf">CPF</option>
+                <option value="email">E-mail</option>
+              </select>
+            </div>
+
+            <div class="form-group" id="bus-valor-group">
+              <label for="bus-valor">Valor pesquisado</label>
+              <input type="text" id="bus-valor" placeholder="Digite o nome, ID, CPF ou e-mail...">
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">
+              Executar Busca Sequencial
+            </button>
+          </form>
+
+          <div id="resultado-busca" class="search-results"></div>
+        </section>
+
+        <!-- ABA 3: ALTERAR -->
+        <section id="tab-atualizar" class="tab-panel" role="tabpanel">
+          <div class="panel-title-row">
+            <h2>Alterar Registro</h2>
+          </div>
+          <p class="panel-hint">Se o novo tamanho &le; espaço atual, <strong>sobrescreve</strong> no mesmo local; se maior, marca lápide e <strong>move para o fim</strong>.</p>
+
+          <form id="form-atualizar" novalidate>
+            <div class="form-group">
+              <label for="atu-id">ID do usuário</label>
+              <div class="input-with-btn">
+                <input type="number" id="atu-id" min="1" placeholder="Ex.: 1" required>
+                <button type="button" id="btn-carregar-usuario" class="btn btn-secondary">Carregar</button>
+              </div>
+              <span class="field-error" data-erro-atu="id"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="atu-nome">Nome completo</label>
+              <input type="text" id="atu-nome" name="nome" placeholder="Nome">
+              <span class="field-error" data-erro-atu="nome"></span>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="atu-cpf">CPF</label>
+                <input type="text" id="atu-cpf" name="cpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14">
+                <span class="field-error" data-erro-atu="cpf"></span>
+              </div>
+
+              <div class="form-group">
+                <label for="atu-dataNasc">Data de nascimento</label>
+                <input type="text" id="atu-dataNasc" name="dataNasc" inputmode="numeric" placeholder="dd/mm/aaaa" maxlength="10">
+                <span class="field-error" data-erro-atu="dataNasc"></span>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="atu-numCel">Celular</label>
+                <input type="text" id="atu-numCel" name="numCel" inputmode="numeric" placeholder="(31) 98765-1234" maxlength="15">
+                <span class="field-error" data-erro-atu="numCel"></span>
+              </div>
+
+              <div class="form-group">
+                <label for="atu-senha">Senha</label>
+                <input type="text" id="atu-senha" name="senha" placeholder="Senha">
+                <span class="field-error" data-erro-atu="senha"></span>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="atu-email">E-mail</label>
+              <input type="email" id="atu-email" name="email" placeholder="E-mail">
+              <span class="field-error" data-erro-atu="email"></span>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">
+              Salvar Alterações
+            </button>
+          </form>
+
+          <!-- Resultado didático da estratégia escolhida -->
+          <div id="box-estrategia" class="strategy-card hidden"></div>
+        </section>
+
+        <!-- ABA 4: EXCLUIR -->
+        <section id="tab-excluir" class="tab-panel" role="tabpanel">
+          <div class="panel-title-row">
+            <h2>Exclusão Lógica</h2>
+          </div>
+          <p class="panel-hint">Altera apenas o 1º byte do registro (lápide) de <code>00</code> para <code>01</code>. Os dados permanecem fisicamente no arquivo.</p>
+
+          <form id="form-excluir" novalidate>
+            <div class="form-group">
+              <label for="exc-id">ID do registro a excluir</label>
+              <input type="number" id="exc-id" min="1" placeholder="Ex.: 1" required>
+              <span class="field-error" data-erro-exc="id"></span>
+            </div>
+
+            <div id="exc-preview" class="delete-preview hidden"></div>
+
+            <button type="submit" class="btn btn-danger btn-block">
+              Marcar Lápide como Excluído (01)
+            </button>
+          </form>
+        </section>
+
+        <!-- ABA 5: LOGIN -->
+        <section id="tab-login" class="tab-panel" role="tabpanel">
+          <div class="panel-title-row">
+            <h2>Autenticação no Arquivo</h2>
+          </div>
+          <p class="panel-hint">Localiza o registro pelo e-mail e compara o campo <code>senha</code> diretamente nos bytes lidos.</p>
+
+          <div id="sessao-ativa" class="session-box hidden"></div>
+
+          <form id="form-login" novalidate>
+            <div class="form-group">
+              <label for="log-email">E-mail</label>
+              <input type="email" id="log-email" placeholder="ana.lima@gmail.com" required>
+            </div>
+
+            <div class="form-group">
+              <label for="log-senha">Senha</label>
+              <input type="password" id="log-senha" placeholder="••••" required>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">
+              Autenticar Usuário
+            </button>
+          </form>
+        </section>
+      </div>
+
+      <!-- Tabela rápida de registros ativos -->
+      <div class="card active-records-card">
+        <div class="card-header">
+          <h3>Registros Ativos (Lápide = 00)</h3>
+          <span id="badge-ativos-count" class="count-pill">0</span>
+        </div>
+        <div class="table-wrap">
+          <table class="records-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Offset</th>
+                <th>Nome</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-usuarios-body">
+              <tr>
+                <td colspan="4" class="empty-cell">Nenhum registro ativo no arquivo.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ═══════════════════════════════════════════════════════════
+         COLUNA DIREITA: VISUALIZADOR DO VETOR DE BYTES & PASSOS
+         ═══════════════════════════════════════════════════════════ -->
+    <section class="visualizer-column">
+
+      <!-- Barra de Métricas do Arquivo -->
+      <div class="metrics-bar">
+        <div class="metric-item">
+          <span class="metric-label">Tamanho do Arquivo</span>
+          <strong id="stat-bytes" class="metric-value">4 bytes</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Último ID (Cabeçalho)</span>
+          <strong id="stat-ultimo-id" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Registros Físicos</span>
+          <strong id="stat-total-reg" class="metric-value">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Válidos (00)</span>
+          <strong id="stat-ativos" class="metric-value text-green">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Excluídos / Lápide (01)</span>
+          <strong id="stat-excluidos" class="metric-value text-red">0</strong>
+        </div>
+      </div>
+
+      <!-- Player de Animação Passo a Passo -->
+      <div class="card player-card">
+        <div class="card-header player-header">
+          <div class="player-title">
+            <span class="pulse-dot"></span>
+            <h3>Execução Passo a Passo no Arquivo</h3>
+          </div>
+          <div class="player-controls">
+            <label class="speed-label" for="passo-velocidade">Ritmo:</label>
+            <select id="passo-velocidade" class="speed-select" title="Velocidade da animação">
+              <option value="1400">Lento (1.4s)</option>
+              <option value="800" selected>Normal (0.8s)</option>
+              <option value="350">Rápido (0.35s)</option>
+            </select>
+            <button type="button" id="btn-passo-ant" class="ctrl-btn" title="Passo anterior" disabled>⏮</button>
+            <button type="button" id="btn-passo-play" class="ctrl-btn" title="Pausar ou continuar" disabled>⏸</button>
+            <button type="button" id="btn-passo-prox" class="ctrl-btn" title="Próximo passo" disabled>⏭</button>
+            <button type="button" id="btn-passo-fim" class="ctrl-btn" title="Ir para o último passo" disabled>⏩</button>
+          </div>
+        </div>
+
+        <div class="player-body">
+          <div class="step-meta-row">
+            <span id="passo-contador" class="step-counter">Aguardando operação</span>
+            <span id="passo-acao" class="step-badge badge-idle">PRONTO</span>
+            <span id="passo-offset-info" class="step-offset">Offset: — · Tamanho: —</span>
+          </div>
+          <p id="passo-descricao" class="step-desc">
+            Realize uma inclusão, consulta, alteração ou exclusão à esquerda para visualizar o percurso e a escrita nos bytes.
+          </p>
+          <div id="passo-hex-wrap" class="step-hex-box hidden">
+            <span class="step-hex-label">Bytes envolvidos neste passo:</span>
+            <code id="passo-hex"></code>
+          </div>
+          <div id="passos-timeline" class="step-timeline" aria-label="Linha do tempo dos passos"></div>
+        </div>
+      </div>
+
+      <!-- Legenda de Cores dos Campos -->
+      <div class="card legend-card">
+        <div class="card-header">
+          <h3>Anatomia e Cores dos Campos</h3>
+          <span class="header-note">Clique em um campo para filtrar e destacar no arquivo</span>
+        </div>
+        <div id="legenda-campos" class="legend-grid"></div>
+      </div>
+
+      <!-- Mapa Estruturado por Cabeçalho e Registros -->
+      <div class="card map-card">
+        <div class="card-header">
+          <h3>Estrutura Lógica → Física dos Registros</h3>
+          <span class="header-note">Strings: <code>[2B tamanho UTF-8] + [bytes]</code> · Datas: <code>[4B epoch day]</code></span>
+        </div>
+
+        <!-- Inspetor de Byte ao passar o mouse -->
+        <div id="inspetor-byte" class="byte-inspector">
+          <span class="inspector-hint">Passe o mouse ou clique em qualquer campo ou byte abaixo para inspecionar offset, valor e representação binária.</span>
+        </div>
+
+        <div id="mapa-registros" class="records-map"></div>
+      </div>
+
+      <!-- Visão Contígua Hex Dump + LocalStorage -->
+      <div class="card hexdump-card">
+        <div class="card-header">
+          <h3>Vetor Contíguo de Bytes (Hex Dump do Arquivo)</h3>
+          <span class="header-note">Offset 0 até EOF</span>
+        </div>
+
+        <div id="hex-grid" class="hex-grid" aria-label="Vetor hexadecimal de bytes"></div>
+
+        <details class="raw-storage-details">
+          <summary>Inspecionar conteúdo bruto salvo no <code>localStorage["aeds3_usuarios.db"]</code></summary>
+          <div class="raw-storage-box">
+            <p class="raw-storage-note">
+              Nenhum objeto JSON é armazenado: apenas esta string hexadecimal representando o <code>Int8Array</code> do arquivo.
+            </p>
+            <textarea id="raw-localstorage" readonly rows="3"></textarea>
+          </div>
+        </details>
+      </div>
+
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Projeto Extensionista · Algoritmos e Estruturas de Dados III · Ciência da Computação — PUC Minas</p>
+  </footer>
+
+  <script src="conversoes/ByteStream.js"></script>
+  <script src="js/model/Usuario.js"></script>
+  <script src="js/persistence/UsuarioBD.js"></script>
+  <script src="js/controller/UsuarioController.js"></script>
+  <script src="js/view/view.js"></script>
 </body>
 </html>
