@@ -373,3 +373,158 @@ ctrl.excluir(1);
 | `getMapaBytes()` | | `{ tamanhoTotal, persistente, segmentos, registros }` |
 | `getBytes()` / `getBytesHex()` | | `Int8Array` / lista de hex |
 | `reiniciar()` / `popularExemplo()` | | resultado padrão |
+
+---
+---
+
+# Documentação da Implementação do Front-End
+
+Esta seção documenta a estrutura, os arquivos, os componentes visuais e todas as funções criadas na camada de apresentação (`index.html`, `css/style.css` e `js/view/view.js`), servindo como referência técnica para manutenção pela equipe ou por assistentes de IA.
+
+## 1. Estrutura de Arquivos do Projeto
+
+```text
+/ (raiz do repositório)
+├── index.html                        # Estrutura semântica da SPA, formulários CRUD, player e painéis visuais
+├── guia-view.md                      # Documentação técnica completa (Back-end + Front-end)
+├── conversoes/
+│   └── ByteStream.js                 # Biblioteca de serialização/deserialização big-endian (Prof. Kutova)
+├── css/
+│   └── style.css                     # Estilos responsivos, tokens de tema Claro/Escuro e destaques de bytes
+└── js/
+    ├── model/
+    │   └── Usuario.js                # Modelo de dados, metadados Usuario.CAMPOS e conversão toBytes/ler
+    ├── persistence/
+    │   └── UsuarioBD.js              # Persistência exclusiva do Int8Array em hex no LocalStorage
+    ├── controller/
+    │   └── UsuarioController.js      # Regras de negócio, validação, geração de passos e mapa de bytes
+    └── view/
+        └── view.js                   # Controlador de interface, máscaras, animações e renderização do arquivo
+```
+
+> **Regra de isolamento:** `view.js` nunca acessa `UsuarioBD`, `ByteStream` ou `localStorage` para manipular registros. Toda operação de dados passa exclusivamente pela instância global `const ctrl = new UsuarioController()`. A única chave própria da View no `localStorage` é `aeds3_view_tema` (`"light"` ou `"dark"`), destinada apenas à preferência visual de tema.
+
+---
+
+## 2. Arquitetura do `index.html` (Onde está cada componente)
+
+A página é dividida em quatro regiões principais:
+
+### A. Cabeçalho Fixo (`<header class="topbar">`) e Roteiro Guiado (`#painel-roteiro`)
+- **Indicador de Persistência (`#badge-persistencia`):** mostra `"LocalStorage Ativo"` quando `mapa.persistente === true` ou `"Modo Memória (sem LocalStorage)"` caso o navegador bloqueie o armazenamento.
+- **Botões Globais:**
+  - `#btn-roteiro`: abre/fecha a gaveta `#painel-roteiro` contendo os 4 passos do roteiro de avaliação extensionista (caso **Ana Lima**), com botões `data-preset` (`ana-cadastrar`, `ana-buscar`, `ana-atualizar`, `ana-excluir`) que preenchem ou executam cada etapa automaticamente.
+  - `#btn-popular`: chama `ctrl.popularExemplo()` para cadastrar 3 registros iniciais.
+  - `#btn-reiniciar`: chama `ctrl.reiniciar()` após confirmação, resetando o arquivo para os 4 bytes iniciais do cabeçalho.
+  - `#btn-tema`: alterna o atributo `data-theme` do `<html>` entre `"light"` e `"dark"`.
+- **Banner de Aviso (`#aviso-carga`):** exibido automaticamente caso `ctrl.bd.avisoCarga` indique que o arquivo anterior no `localStorage` estava corrompido e precisou ser recriado.
+
+### B. Coluna Esquerda (`<aside class="crud-column">`) — Operações e Registros Ativos
+1. **Navegação por Abas (`.tabs`):** botões `.tab-btn` com `data-tab` (`cadastrar`, `consultar`, `atualizar`, `excluir`, `login`) que alternam a visibilidade dos painéis `#tab-<nome>`.
+2. **Feedback Global (`#feedback-operacao`):** exibe `res.mensagem` estilizado como `.sucesso` (verde) ou `.erro` (vermelho).
+3. **Aba Incluir (`#tab-cadastrar` / `#form-cadastrar`):**
+   - Inputs: `#cad-nome`, `#cad-cpf`, `#cad-dataNasc`, `#cad-numCel`, `#cad-senha`, `#cad-email`.
+   - Erros por campo: `<span class="field-error" data-erro-cad="<campo>">`.
+   - Atalho `#btn-preencher-ana`: preenche o formulário com os dados de Ana Lima do roteiro de teste.
+4. **Aba Consultar (`#tab-consultar` / `#form-consultar`):**
+   - Seletor `#bus-tipo` (`nome`, `id`, `cpf`, `email`) e campo `#bus-valor`.
+   - Botão `#btn-listar-todos`: chama `ctrl.listar()`.
+   - Lista de cards encontrados em `#resultado-busca` com botões rápidos de **Alterar** e **Excluir**.
+5. **Aba Alterar (`#tab-atualizar` / `#form-atualizar`):**
+   - Busca registro pelo `#atu-id` via botão `#btn-carregar-usuario` e preenche `#atu-nome`, `#atu-cpf`, `#atu-dataNasc`, `#atu-numCel`, `#atu-senha`, `#atu-email`.
+   - Card didático `#box-estrategia`: exibe qual estratégia o back-end adotou (`"sobrescrever"`, `"mover-para-o-fim"` ou `"nenhuma"`).
+6. **Aba Excluir (`#tab-excluir` / `#form-excluir`):**
+   - Campo `#exc-id` com pré-visualização instantânea do registro alvo em `#exc-preview` antes de marcar a lápide (`01`).
+7. **Aba Login (`#tab-login` / `#form-login`):**
+   - Autentica via `ctrl.login(email, senha)` e exibe a sessão ativa em `#sessao-ativa` com botão `#btn-logout`.
+8. **Tabela de Registros Ativos (`#tabela-usuarios-body`):**
+   - Alimentada por `ctrl.listar()`, mostra apenas registros válidos (`lápide = 00`) com `ID`, `Offset`, `Nome` e atalhos `Editar` / `Excluir`.
+
+### C. Coluna Direita (`<section class="visualizer-column">`) — Visualização do Arquivo
+1. **Barra de Métricas (`.metrics-bar`):**
+   - `#stat-bytes` (tamanho total em bytes), `#stat-ultimo-id` (valor lido do cabeçalho), `#stat-total-reg` (registros físicos no arquivo), `#stat-ativos` (`lápide = 00`) e `#stat-excluidos` (`lápide = 01`).
+2. **Player de Animação Passo a Passo (`.player-card`):**
+   - Controles: seletor de ritmo `#passo-velocidade` (`1400ms`, `800ms`, `350ms`) e botões `#btn-passo-ant` (`⏮`), `#btn-passo-play` (`⏸`/`▶`), `#btn-passo-prox` (`⏭`) e `#btn-passo-fim` (`⏩`).
+   - Metadados do passo atual: `#passo-contador`, badge `#passo-acao`, `#passo-offset-info`, `#passo-descricao`, trecho hexadecimal `#passo-hex` e linha do tempo clicável `#passos-timeline`.
+3. **Legenda Interativa (`#legenda-campos`):**
+   - Gera um botão `.legend-item` para cada tipo de segmento (`ultimoId`, `lapide`, `tamanho`, todos os campos de `Usuario.CAMPOS` e `sobra`) usando `UsuarioController.CORES`. Clicar em um item filtra/destaca apenas aquele campo no mapa e no hex dump.
+4. **Mapa Estruturado Lógico → Física (`#mapa-registros`) + Inspetor (`#inspetor-byte`):**
+   - `#inspetor-byte`: barra dinâmica atualizada no `mouseenter`/`click` de qualquer campo ou byte, exibindo offset, nome do campo, valor decodificado, bytes hexadecimais, valores com sinal (`Int8Array`), sem sinal (`Uint8`), binário (8 bits) e caractere ASCII.
+   - `#mapa-registros`: renderiza o bloco do **Cabeçalho** (offset `0..3`) seguido de um `.record-block` para cada registro físico. Registros excluídos recebem borda tracejada vermelha (`.excluido`) e badge `LÁPIDE: 01 (EXCLUÍDO)`, mantendo seus bytes visíveis. Campos de texto destacam os **2 primeiros bytes de tamanho UTF-8** sublinhados (`.seg-prefix`).
+5. **Vetor Contíguo Hex Dump (`#hex-grid`) + LocalStorage Bruto (`#raw-localstorage`):**
+   - `#hex-grid`: grade contígua do offset `0` até o marcador `EOF @N` (`#eof-marker`), com borda superior colorida conforme o campo dono do byte.
+   - `#raw-localstorage`: `<textarea>` dentro de `<details>` mostrando a string hexadecimal exata gravada em `localStorage["aeds3_usuarios.db"]`.
+
+---
+
+## 3. Arquitetura do `css/style.css`
+
+- **Sistema de Temas (`:root` / `[data-theme="light"]` e `[data-theme="dark"]`):**
+  - Toda a paleta é controlada por variáveis CSS (`--bg`, `--surface`, `--surface-2`, `--surface-3`, `--text`, `--text-strong`, `--text-muted`, `--border`, `--primary`, `--green`, `--amber`, `--red`, `--purple`).
+  - As caixas coloridas de segmentos (`.segment-box`) mantêm texto escuro (`#0F172A`) sobre as cores pastéis de `UsuarioController.CORES` para garantir legibilidade em ambos os temas.
+- **Classes de Estado Visual:**
+  - `.excluido`: aplica borda tracejada e opacidade reduzida em registros marcados com lápide `01`.
+  - `.step-highlight`, `.step-active` e `.active-step`: destacam em tempo real o bloco de registro, os segmentos e as células hexadecimais afetadas pelo passo atual da animação.
+  - `.dimmed`: reduz a opacidade (`0.22`–`0.24`) dos demais campos quando o usuário filtra um campo específico na legenda.
+- **Responsividade:**
+  - Acima de `1180px`: grade de duas colunas (`430px` para o CRUD à esquerda + `1fr` para o visualizador à direita, até `1780px` de largura máxima).
+  - Abaixo de `1180px`: empilha as colunas (`1fr`) e ajusta o roteiro guiado para 2 colunas.
+  - Abaixo de `680px`: ajusta métricas para 2 colunas e formulários para 1 coluna.
+
+---
+
+## 4. Arquitetura do `js/view/view.js`
+
+### Estado Global e Fluxo de Execução
+
+1. **`ctrl`:** instância de `UsuarioController` criada no carregamento do script.
+2. **`EstadoView`:** objeto central de estado da interface:
+   - `passos`: array de passos retornado pela última operação do controller.
+   - `indicePasso`: índice do passo atualmente destacado no player (`-1` quando inativo).
+   - `timerAnimacao`: referência do `setInterval` ativo.
+   - `pausado`: booleano indicando se a reprodução automática está pausada.
+   - `filtroCampo`: nome do campo selecionado na legenda para destaque isolado (ou `null`).
+3. **Ciclo de Vida de uma Operação:**
+   - Usuário submete um formulário (ex.: `handleCadastrar`) $\rightarrow$ chama o método correspondente em `ctrl` $\rightarrow$ recebe `{ sucesso, mensagem, dados, erros, passos }` $\rightarrow$ passa o resultado para `processarResultadoOperacao(res)` $\rightarrow$ atualiza métricas, mapa lógico, hex dump e tabela via `atualizarVisualizacaoCompleta()` $\rightarrow$ dispara `iniciarAnimacaoPassos(res.passos)`.
+
+### Mapa Completo de Funções em `view.js`
+
+| Categoria | Função | Onde atua / O que faz |
+|---|---|---|
+| **Inicialização e Tema** | `mapearElementosDOM()` | Faz o cache de todos os IDs e seletores HTML no objeto global `DOM`. |
+| | `inicializarTema()` / `aplicarTema(tema)` | Lê `aeds3_view_tema`, aplica `data-theme="light"` ou `"dark"` no `<html>` e atualiza o texto de `#btn-tema`. |
+| | `verificarStatusInicial()` | Verifica `mapa.persistente` e `ctrl.bd.avisoCarga` para atualizar `#badge-persistencia` e `#aviso-carga`. |
+| | `configurarEventos()` | Registra todos os `addEventListener` de abas, formulários, roteiro, botões globais e player. |
+| | `ativarAba(nomeAba)` | Alterna a aba ativa (`.tab-btn.active`) e o painel visível (`.tab-panel.active`). |
+| **Máscaras de Entrada** | `aplicarMascaraCPF(valor)` | Formata dígitos progressivamente como `000.000.000-00`. |
+| | `aplicarMascaraData(valor)` | Formata dígitos progressivamente como `dd/mm/aaaa`. |
+| | `aplicarMascaraCelular(valor)` | Formata dígitos progressivamente como `(31) 99123-9876` (10 ou 11 dígitos). |
+| | `configurarMascarasInputs()` | Vincula as máscaras aos inputs de **Incluir**, **Alterar** e **Consultar** (quando `busTipo === "cpf"`). |
+| **Handlers CRUD e Auth** | `handleCadastrar(e)` | Lê `#form-cadastrar`, chama `ctrl.cadastrar(dados)` e exibe erros por campo se falhar. |
+| | `handleConsultar(e)` | Despacha para `buscarPorNome`, `buscarPorId`, `buscarPorCpf` ou `buscarPorEmail` conforme `#bus-tipo`. |
+| | `handleAtualizar(e)` | Coleta os campos preenchidos em `#form-atualizar`, chama `ctrl.atualizar(id, campos)` e aciona `renderizarEstrategiaAtualizacao()`. |
+| | `handleExcluir(e)` | Chama `ctrl.excluir(id)` para marcar a lápide (`01`) e limpa o formulário se tiver sucesso. |
+| | `handleLogin(e)` | Chama `ctrl.login(email, senha)` e atualiza `#sessao-ativa` via `atualizarSessaoLogin()`. |
+| **Feedback e Validação** | `processarResultadoOperacao(res)` | Centraliza a resposta do controller: exibe feedback, redesenha o arquivo e inicia a animação dos passos. |
+| | `mostrarFeedback(mensagem, sucesso)` | Atualiza `#feedback-operacao` com classe `.sucesso` ou `.erro`. |
+| | `limparErrosFormulario(prefixo)` / `exibirErrosCampos(erros, prefixo)` | Limpa ou preenche os `<span>` `[data-erro-cad]`, `[data-erro-atu]` e `[data-erro-exc]` e aplica `.input-invalid`. |
+| **Renderização do Arquivo** | `atualizarVisualizacaoCompleta()` | Busca `ctrl.getMapaBytes()`, `ctrl.getBytesHex()` e `ctrl.getBytes()` e sincroniza toda a coluna direita + tabela de ativos + `#raw-localstorage`. |
+| | `atualizarMetricas(mapa)` | Atualiza os 5 cards de `.metrics-bar` e o contador `#badge-ativos-count`. |
+| | `renderizarLegenda()` / `alternarFiltroCampo(campo)` | Cria os botões de `#legenda-campos` e aplica/remove `.dimmed` nos segmentos e bytes ao clicar. |
+| | `renderizarMapaRegistros(mapa, hexLista, bytesInt8)` | Desenha o bloco do cabeçalho (`0..3`) e cada `.record-block` em `#mapa-registros`. |
+| | `criarCaixaSegmento(seg, hexLista, bytesInt8)` | Cria cada `.segment-box` colorido, sublinhando os 2 bytes de prefixo UTF-8 (`seg.prefixo === 2`) e conectando o hover/click ao inspetor. |
+| | `renderizarHexDump(mapa, hexLista, bytesInt8)` | Renderiza todas as células `.hex-cell` contíguas em `#hex-grid` e adiciona o marcador `#eof-marker`. |
+| **Inspetor de Bytes** | `atualizarInspetorSegmento(seg, fatiaHex, fatiaInt8)` | Exibe no `#inspetor-byte` o resumo completo de um campo (offset inicial..final, valor, hex e array `Int8`). |
+| | `atualizarInspetorByteUnico(offset, hex, valorInt8, seg)` | Exibe no `#inspetor-byte` os detalhes de um único byte (offset, campo dono, `0xHex`, `Uint8`, `Int8`, binário e ASCII). |
+| **Player Passo a Passo** | `iniciarAnimacaoPassos(passos)` | Inicializa `EstadoView.passos`, monta a timeline e dispara a reprodução automática. |
+| | `retomarAnimacao()` / `pausarAnimacao()` / `resetarPlayerPassos()` | Controlam o `setInterval` conforme `#passo-velocidade` e o estado dos botões `⏮ ⏸ ⏭ ⏩`. |
+| | `renderizarTimelinePassos()` | Cria os botões `.timeline-pill` clicáveis em `#passos-timeline`. |
+| | `irParaPasso(indice)` | Atualiza contador, badge de ação, offset, descrição, hex do passo e chama `aplicarDestaqueVisualPasso()`. |
+| | `aplicarDestaqueVisualPasso(passo)` / `limparDestaquesPasso()` | Destaca simultaneamente no `#hex-grid` (`.active-step`), no `#mapa-registros` (`.step-active` / `.step-highlight`) ou no `#eof-marker` o trecho `[offset, offset + tamanho)`. |
+| **Auxiliares e Roteiro** | `renderizarResultadosBusca(res)` / `atualizarTabelaAtivos()` | Renderizam os cards de busca e a tabela de usuários ativos com máscaras aplicadas. |
+| | `vincularBotoesAcaoRapida(container)` | Conecta os botões **Editar/Alterar** e **Excluir** das listas às abas correspondentes. |
+| | `carregarUsuarioParaEdicao(id)` | Busca o registro por ID e preenche `#form-atualizar` com dados mascarados. |
+| | `renderizarEstrategiaAtualizacao(dados)` | Exibe `#box-estrategia` explicando `"sobrescrever"` (in-place) vs. `"mover-para-o-fim"`. |
+| | `atualizarPreviewExclusao(id)` / `atualizarSessaoLogin()` | Gerenciam o preview de exclusão em `#exc-preview` e o card de usuário logado em `#sessao-ativa`. |
+| | `preencherFormularioAna()` / `executarPresetRoteiro(preset)` | Automatizam os 4 passos do roteiro de avaliação do professor para o caso **Ana Lima**. |
+| | `escapeHtml(str)` | Sanitiza strings antes de inseri-las via `innerHTML` para evitar quebra de layout ou XSS. |
