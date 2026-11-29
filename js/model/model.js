@@ -1,2 +1,0 @@
-/* Modelos de classes e seus atributos
- */
