@@ -9,7 +9,7 @@
 
 **Repositório:** https://github.com/RianChaves2007/TP4-AEDS3
 https://youtu.be/G-B813dONE4
-[Assista ao vídeo de demonstração](https://youtu.be/G-B813dONE4)
+[Assista ao vídeo de demonstração](https://youtu.be/pDWB7O1H4rM)
 ---
 
 ## 1. O que o sistema faz
